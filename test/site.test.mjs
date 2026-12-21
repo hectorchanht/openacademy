@@ -303,3 +303,144 @@ test('404.html loads the shared Dawn 404 stub for this product', () => {
   assert.match(p, /dawnstudio\.app\/lib\/dawn-404\/v1\/dawn-404\.js/);
   assert.match(p, /data-product="openacademy"/);
 });
+
+// ---------- analytics: delivery fallbacks ----------
+// boot with the fake browser adjusted first
+function boot(opts, tweak) {
+  const b = makeBrowser(opts);
+  tweak(b);
+  vm.runInContext(ANALYTICS_JS, b.ctx);
+  return b;
+}
+function recordFetch(b) {
+  const calls = [];
+  b.ctx.fetch = (url, init) => { calls.push({ url, init }); return Promise.resolve(); };
+  return calls;
+}
+
+for (const [name, tweak] of [
+  ['is missing', (b) => { delete b.ctx.navigator.sendBeacon; }],
+  ['refuses the payload', (b) => { b.ctx.navigator.sendBeacon = () => false; }],
+  ['throws', (b) => { b.ctx.navigator.sendBeacon = () => { throw new Error('blocked'); }; }],
+]) {
+  test(`sendBeacon ${name}: the batch goes out once by keepalive fetch`, () => {
+    let calls;
+    const b = boot({}, (x) => { tweak(x); calls = recordFetch(x); });
+    b.window.DA.flush();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://us.i.posthog.com/batch/');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.keepalive, true);
+    assert.deepEqual(JSON.parse(calls[0].init.body).batch.map((e) => e.event), ['session_start', 'pageview']);
+  });
+}
+
+test('beacon accepted: fetch is not used as well (no double count)', () => {
+  let calls;
+  const b = boot({}, (x) => { calls = recordFetch(x); });
+  b.window.DA.flush();
+  assert.equal(b.sent.length, 1);
+  assert.equal(calls.length, 0);
+});
+
+test('no transport works: flush never throws into the page', () => {
+  const b = boot({}, (x) => {
+    delete x.ctx.navigator.sendBeacon;
+    x.ctx.fetch = () => { throw new Error('blocked by CSP'); };
+  });
+  assert.doesNotThrow(() => b.window.DA.flush());
+});
+
+test('localStorage blocked: page still runs and one in-memory id covers the session', () => {
+  const deny = () => { throw new Error('SecurityError'); };
+  const b = boot({}, (x) => { x.window.localStorage = { getItem: deny, setItem: deny, removeItem: deny }; });
+  b.fire('window', 'pagehide');
+  const ids = new Set(b.events().map((e) => e.distinct_id));
+  assert.equal(ids.size, 1);
+  assert.ok([...ids][0]);
+});
+
+test('no crypto.randomUUID: fallback id is still a v4 UUID', () => {
+  const b = boot({}, (x) => { x.window.crypto = undefined; x.ctx.crypto = undefined; });
+  assert.match(b.store['dawn-anon-id'], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+// ---------- analytics: batching, buckets, platform ----------
+test('the 10th queued event triggers a send on its own', () => {
+  const b = runAnalytics(); // session_start + pageview = 2
+  for (let i = 0; i < 7; i++) b.window.DA.track('t', {});
+  assert.equal(b.sent.length, 0);
+  b.window.DA.track('t', {});
+  assert.equal(b.sent.length, 1);
+  assert.equal(b.events().length, 10);
+});
+
+test('session_end duration bucket edges', () => {
+  for (const [sec, want] of [[59, '<60'], [60, '60-300'], [299, '60-300'], [300, '300-900'], [899, '300-900'], [900, '>900']]) {
+    let now = 1_700_000_000_000;
+    const b = boot({}, (x) => { x.ctx.Date = class extends Date { static now() { return now; } }; });
+    now += sec * 1000;
+    b.fire('window', 'pagehide');
+    assert.equal(b.events().at(-1).properties.duration_bucket, want, `${sec}s`);
+  }
+});
+
+test('pagehide twice: session_end is sent once', () => {
+  const b = runAnalytics();
+  b.fire('window', 'pagehide');
+  b.fire('window', 'pagehide');
+  assert.equal(b.names().filter((n) => n === 'session_end').length, 1);
+});
+
+test('platform follows the viewport width at its breakpoints', () => {
+  for (const [w, want] of [[640, 'mobile'], [641, 'tablet'], [1024, 'tablet'], [1025, 'desktop']]) {
+    const b = boot({}, (x) => { x.window.innerWidth = w; });
+    b.window.DA.flush();
+    assert.equal(b.events()[0].properties.platform, want, `${w}px`);
+  }
+});
+
+// ---------- analytics: opt-out edges ----------
+test('window.doNotTrack (Safari form) also stops collection', () => {
+  const b = boot({}, (x) => { x.window.doNotTrack = '1'; });
+  b.fire('window', 'pagehide');
+  assert.equal(b.sent.length, 0);
+  assert.equal(b.store['dawn-anon-id'], undefined);
+});
+
+test('opt-out made in another tab stops this tab at its next event', () => {
+  const b = runAnalytics();
+  b.store['dawn-analytics-off'] = '1';
+  b.window.DA.track('after', {});
+  b.fire('window', 'pagehide');
+  assert.equal(b.sent.length, 0);
+});
+
+test('setOptOut(false) clears the flag; resetId while off gives no id', () => {
+  const b = runAnalytics({ ls: { 'dawn-analytics-off': '1', 'dawn-anon-id': 'stale' } });
+  assert.equal(b.window.DA.resetId(), '');
+  assert.equal(b.store['dawn-anon-id'], undefined);
+  b.window.DA.setOptOut(false);
+  assert.equal(b.store['dawn-analytics-off'], undefined);
+});
+
+// KNOWN BUG (todo = reported, does not fail the suite; drop `todo` once fixed upstream
+// in dawn-analytics). V8 quotes the parsed text inside the message without escaping it,
+// so scrub()'s quote pairs misalign and what the user typed survives between them.
+test('scrub hides user text in a real JSON.parse error', { todo: 'scrub() leaks text when the quoted snippet itself contains quotes' }, () => {
+  const b = runAnalytics();
+  let error;
+  try { JSON.parse('["Bob Lee",x]'); } catch (e) { error = e; }
+  b.fire('window', 'error', { message: error.message, error, filename: '/a.js', lineno: 1, colno: 1 });
+  assert.doesNotMatch(b.events().find((e) => e.event === 'error').properties.message, /Bob Lee/);
+});
+
+// ---------- page assets ----------
+test('local files the page points at exist, and og.png has its declared size', () => {
+  const urls = [...html.matchAll(/(?:href|src|content)="(?:https:\/\/openacademy\.dawnstudio\.app)?(\/[^"/][^"]*)"/g)].map((m) => m[1]);
+  assert.ok(urls.includes('/favicon.svg') && urls.includes('/og.png'));
+  for (const u of new Set(urls)) assert.ok(fs.existsSync(path.join(ROOT, u)), `missing ${u}`);
+  const png = fs.readFileSync(path.join(ROOT, 'og.png'));
+  const meta = (p) => Number(html.match(new RegExp(`og:image:${p}" content="(\\d+)"`))[1]);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [meta('width'), meta('height')]);
+});
