@@ -444,3 +444,99 @@ test('local files the page points at exist, and og.png has its declared size', (
   const meta = (p) => Number(html.match(new RegExp(`og:image:${p}" content="(\\d+)"`))[1]);
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [meta('width'), meta('height')]);
 });
+
+// ---------- analytics: module switches ----------
+// run the inline script with one exact piece of its source swapped
+function bootSource(from, to) {
+  assert.equal(ANALYTICS_JS.split(from).length, 2, `expected exactly one: ${from}`);
+  const b = makeBrowser();
+  vm.runInContext(ANALYTICS_JS.replace(from, () => to), b.ctx);
+  return b;
+}
+
+test('empty PH_KEY: the module is inert (nothing sent, no id written, no throw)', () => {
+  const key = ANALYTICS_JS.match(/var PH_KEY = '[^']+'/)[0];
+  const b = bootSource(key, "var PH_KEY = ''");
+  b.window.DA.track('x', {});
+  b.fire('window', 'error', { message: 'boom', filename: '/a.js', lineno: 1 });
+  b.fire('window', 'pagehide');
+  assert.equal(b.sent.length, 0);
+  assert.deepEqual(b.store, {});
+});
+
+test('init({ errors: false }): no error events, the rest still works', () => {
+  const b = bootSource("version: 'analytics-v1' }", "version: 'analytics-v1', errors: false }");
+  b.fire('window', 'error', { message: 'boom', filename: '/a.js', lineno: 1 });
+  b.fire('window', 'unhandledrejection', { reason: new Error('boom') });
+  b.fire('window', 'pagehide');
+  assert.deepEqual(b.names(), ['session_start', 'pageview', 'session_end']);
+});
+
+test('second init is ignored: no second session, product slug unchanged', () => {
+  const b = runAnalytics();
+  b.window.DA.init({ game: 'other', type: 'app' });
+  b.window.DA.flush();
+  assert.deepEqual(b.names(), ['session_start', 'pageview']);
+  assert.equal(b.window.DA._state.game, 'openacademy');
+});
+
+test('resetId starts a fresh session as a new, non-returning visitor', () => {
+  const b = runAnalytics({ ls: { 'dawn-anon-id': 'old-id' } });
+  const id = b.window.DA.resetId();
+  b.window.DA.track('later', {});
+  b.window.DA.flush();
+  const [first, later] = [b.events()[0], b.events().at(-1)];
+  assert.equal(first.properties.is_returning, true);
+  assert.equal(later.properties.is_returning, false);
+  assert.notEqual(later.properties.session_id, first.properties.session_id);
+  assert.equal(b.store['dawn-anon-id'], id);
+});
+
+// ---------- analytics: error capture edges ----------
+const lastError = (b) => b.events().filter((e) => e.event === 'error').at(-1)?.properties;
+
+test('errors after opt-out are not sent', () => {
+  const b = runAnalytics();
+  b.window.DA.setOptOut(true);
+  b.fire('window', 'error', { message: 'boom', filename: '/a.js', lineno: 1 });
+  assert.equal(lastError(b), undefined);
+});
+
+test('rejection reasons: a string is scrubbed, an unreadable one never throws', () => {
+  const b = runAnalytics();
+  b.fire('window', 'unhandledrejection', { reason: 'no user jo@x.com' });
+  assert.equal(lastError(b).message, 'no user [email]');
+  const hostile = { name: 'E', get message() { throw new Error('nope'); } };
+  assert.doesNotThrow(() => b.fire('window', 'unhandledrejection', { reason: hostile }));
+  assert.equal(lastError(b).message, 'unreadable rejection');
+});
+
+test('error fields: long message cut to 200, bad source blank, missing line and col are 0', () => {
+  const b = runAnalytics();
+  b.fire('window', 'error', { message: 'x'.repeat(500), filename: 'http://[bad' });
+  const p = lastError(b);
+  assert.equal(p.message.length, 200);
+  assert.deepEqual([p.source, p.line, p.col], ['', 0, 0]);
+});
+
+// ---------- site wiring: click edges ----------
+test('clicks on mailto:, broken links or non-element targets send nothing and never throw', () => {
+  const b = runAnalytics();
+  const targets = [
+    el([{ href: 'mailto:hi@example.com' }], b.document),
+    el([{ href: 'http://[bad' }], b.document),
+    b.document,
+    null,
+  ];
+  for (const target of targets) assert.doesNotThrow(() => b.fire('document', 'click', { target }));
+  b.window.DA.flush();
+  assert.deepEqual(b.names(), ['session_start', 'pageview']);
+});
+
+test('a [data-cta] link to another site sends both cta_click and outbound', () => {
+  const b = runAnalytics();
+  const a = el([{ attrs: {} }, { attrs: { 'data-cta': 'join' }, href: 'https://github.com/x' }], b.document);
+  b.fire('document', 'click', { target: a });
+  b.window.DA.flush();
+  assert.deepEqual(b.names().slice(2), ['cta_click', 'outbound']);
+});
