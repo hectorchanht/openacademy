@@ -1,9 +1,11 @@
 # OpenAcademy
 
-**Every Dawn Space, a real school.**
+**[繁體中文](README.md) | [English](README.en.md)**
 
-A Dawn Studio project — live at https://openacademy.dawnstudio.app
+**每個 Dawn Space，都是一所真正的學校。**
 
-Source of the live-initialized landing page; the page itself carries the project's END GOAL, ROADMAP and current STATUS.
+Dawn Studio 項目 — 網站：https://openacademy.dawnstudio.app
 
-Built in the open by one human + AI — Dawn Studio.
+此 repo 是 live-initialized landing page 的 source；頁面本身載有項目的 END GOAL、ROADMAP 及現時 STATUS。
+
+由一個人 + AI 公開建造 — Dawn Studio。
