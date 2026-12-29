@@ -540,3 +540,116 @@ test('a [data-cta] link to another site sends both cta_click and outbound', () =
   b.window.DA.flush();
   assert.deepEqual(b.names().slice(2), ['cta_click', 'outbound']);
 });
+
+// ---------- analytics: visit dates ----------
+const DAY = 86400000;
+const visit = (last) => {
+  const b = runAnalytics({ ls: { 'dawn-anon-id': 'old-id', ...(last === undefined ? {} : { 'dawn-last-visit': last }) } });
+  b.window.DA.flush();
+  return b;
+};
+
+test('last visit missing or corrupt: no return_visit, and the date is repaired', () => {
+  for (const last of [undefined, '', 'garbage', '0']) {
+    const before = Date.now();
+    const b = visit(last);
+    assert.deepEqual(b.names(), ['session_start', 'pageview'], `last=${last}`);
+    assert.ok(Number(b.store['dawn-last-visit']) >= before, `last=${last}`);
+  }
+});
+
+test('return visit within a day counts as 0 days', () => {
+  const b = visit(String(Date.now() - DAY / 2));
+  assert.equal(b.events().find((e) => e.event === 'return_visit').properties.days_since_last, 0);
+});
+
+// KNOWN BUG: a device clock that was ahead at the last visit gives a negative day count.
+test('last visit in the future never gives a negative day count', { todo: 'days_since_last is not clamped at 0' }, () => {
+  const rv = visit(String(Date.now() + 3 * DAY)).events().find((e) => e.event === 'return_visit');
+  assert.ok(!rv || rv.properties.days_since_last >= 0, `days_since_last=${rv?.properties.days_since_last}`);
+});
+
+// ---------- analytics: consent, remaining paths ----------
+// KNOWN BUG: only track() re-reads the opt-out flag; flush() and endSession() do not.
+for (const [name, trigger] of [
+  ['pagehide', (b) => b.fire('window', 'pagehide')],
+  ['the periodic timer', (b) => b.flushTimer()],
+]) {
+  test(`opt-out made in another tab also holds back ${name}`, { todo: 'flush() and endSession() do not re-check the opt-out flag' }, () => {
+    const b = runAnalytics();
+    b.store['dawn-analytics-off'] = '1';
+    trigger(b);
+    assert.deepEqual(b.names(), []);
+  });
+}
+
+test('setOptOut(true) stops the periodic timer', () => {
+  const cleared = [];
+  const b = boot({}, (x) => { x.ctx.clearInterval = (id) => cleared.push(id); });
+  b.window.DA.setOptOut(true);
+  assert.deepEqual(cleared, [1]);
+});
+
+test('opting back in restarts collection only at the next page load, as a new visitor', () => {
+  const b = runAnalytics();
+  b.window.DA.setOptOut(true);
+  const n = b.sent.length;
+  b.window.DA.setOptOut(false);
+  b.window.DA.track('after', {});
+  b.fire('window', 'pagehide');
+  assert.equal(b.sent.length, n);
+  const next = runAnalytics({ ls: b.store });
+  next.window.DA.flush();
+  assert.deepEqual(next.names(), ['session_start', 'pageview']);
+  assert.equal(next.events()[0].properties.is_returning, false);
+});
+
+test('visibilitychange back to visible sends nothing', () => {
+  const b = runAnalytics();
+  b.fire('document', 'visibilitychange');
+  assert.equal(b.sent.length, 0);
+});
+
+// ---------- analytics: error capture, remaining paths ----------
+test('error with an empty message but an Error object is still reported', () => {
+  const b = runAnalytics();
+  b.fire('window', 'error', { message: '', error: new TypeError('boom'), filename: '/a.js', lineno: 1 });
+  assert.equal(lastError(b).message, 'TypeError: boom');
+});
+
+test('the same message on two lines is two errors', () => {
+  const b = runAnalytics();
+  for (const lineno of [1, 2]) b.fire('window', 'error', { message: 'dup', filename: '/a.js', lineno });
+  assert.deepEqual(b.events().filter((e) => e.event === 'error').map((e) => e.properties.line), [1, 2]);
+});
+
+// KNOWN BUG: same cause as the JSON.parse case above, with an apostrophe in plain words.
+test('scrub hides quoted text after a word with an apostrophe', { todo: "scrub() pairs the apostrophe in can't with the opening quote" }, () => {
+  const b = runAnalytics();
+  b.fire('window', 'error', { message: "Can't save 'Bob Lee'", filename: '/a.js', lineno: 1 });
+  assert.doesNotMatch(lastError(b).message, /Bob Lee/);
+});
+
+// ---------- search and sharing metadata ----------
+test('index.html: indexable, with matching canonical, share URL, titles and descriptions', () => {
+  const one = (re) => {
+    const all = [...html.matchAll(re)];
+    assert.equal(all.length, 1, `expected exactly one ${re}`);
+    return all[0][1];
+  };
+  const meta = (key) => one(new RegExp(`<meta (?:name|property)="${key}" content="([^"]+)"`, 'g'));
+  assert.doesNotMatch(html, /noindex/i);
+  const canonical = one(/<link rel="canonical" href="([^"]+)"/g);
+  assert.equal(canonical, 'https://openacademy.dawnstudio.app/');
+  assert.equal(meta('og:url'), canonical);
+  const title = one(/<title>([^<]+)<\/title>/g);
+  for (const k of ['og:title', 'twitter:title']) assert.equal(meta(k), title, k);
+  for (const k of ['og:description', 'twitter:description']) assert.equal(meta(k), meta('description'), k);
+  assert.equal(meta('twitter:image'), meta('og:image'));
+});
+
+test('404.html is noindex and links home without JavaScript', () => {
+  const p = fs.readFileSync(path.join(ROOT, '404.html'), 'utf8');
+  assert.match(p, /<meta name="robots" content="noindex">/);
+  assert.match(p.replace(/<script[\s\S]*?<\/script>/g, ''), /<a href="\/">/);
+});

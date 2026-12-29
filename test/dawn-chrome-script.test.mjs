@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function run(args, component, status = 200) {
+function run(args, component, status = 200, fetchStub) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-test-'));
   try {
-    const stub = `globalThis.fetch = async () => new Response(${JSON.stringify(component)}, { status: ${status} });`;
+    const stub = fetchStub ?? `globalThis.fetch = async () => new Response(${JSON.stringify(component)}, { status: ${status} });`;
     const r = spawnSync(process.execPath, [
       '--import', `data:text/javascript,${encodeURIComponent(stub)}`,
       path.join(ROOT, 'scripts/dawn-chrome.mjs'), ...args,
@@ -62,4 +62,20 @@ test('sync does not need the OK line', () => {
   const r = run(['sync'], 'console.log("synced")');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /synced/);
+});
+
+test('network failure: check exits non-zero and leaves no temp dir', () => {
+  const r = run(['check'], '', 200, 'globalThis.fetch = async () => { throw new TypeError("fetch failed"); };');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /fetch failed/);
+  assert.deepEqual(r.leftovers, []);
+});
+
+test('the component comes from the canonical dawnstudio.app URL, past any cache', () => {
+  const stub = `globalThis.fetch = async (url, init) => new Response(
+    "console.log('dawn-chrome: OK'); console.log(" + JSON.stringify(JSON.stringify([url, init.headers['cache-control']])) + ")");`;
+  const r = run(['check'], '', 200, stub);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').at(-1)),
+    ['https://dawnstudio.app/lib/dawn-chrome/v1/dawn-chrome.mjs', 'no-cache']);
 });
