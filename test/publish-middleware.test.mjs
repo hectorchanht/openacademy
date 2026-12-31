@@ -45,11 +45,13 @@ test('of all tracked files only the site files are public', () => {
   const r = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const open = r.stdout.trim().split('\n').filter((f) => mod.isPublic('/' + f)).sort();
-  assert.deepEqual(open, ['404.html', 'dawn-chrome.json', 'favicon.svg', 'index.html', 'og.png']);
+  assert.deepEqual(open, ['404.html', 'dawn-chrome.json', 'favicon.svg', 'index.html', 'learn.html',
+    'learn/deck.js', 'learn/engine/account.js', 'learn/engine/core.js', 'learn/engine/dom.js', 'learn/engine/manifest.json', 'learn/engine/sync.js', 'learn/engine/vendor/ts-fsrs.js',
+    'learn/lang.js', 'learn/page.css', 'learn/page.js', 'og.png', 'robots.txt', 'sitemap.xml']);
 });
 
 test('repo-only, encoded, look-alike and unknown paths get the 404 page', async () => {
-  for (const p of ['/README.md', '/.git/config', '/test/site.test.mjs', '/%52EADME.md', '/og.png.bak', '/og.pngx', '/404/x', '/FAVICON.SVG', '/nope?next=/og.png']) {
+  for (const p of ['/README.md', '/platform-stores.json', '/scripts/engine.mjs', '/.git/config', '/test/site.test.mjs', '/%52EADME.md', '/og.png.bak', '/og.pngx', '/404/x', '/FAVICON.SVG', '/nope?next=/og.png']) {
     const { res, assets, body } = await ask(mod, p);
     assert.deepEqual([res.status, body], [404, 'not-found page'], p);
     assert.deepEqual(assets, [ORIGIN + '/404'], `${p}: only the not-found page is read`);
