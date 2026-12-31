@@ -1,0 +1,19 @@
+name: test
+# The tests on every push; once a week also whether OpenLanguage's engine has moved on.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '27 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --test test/*.test.mjs
+      - run: node scripts/engine.mjs check ${{ github.event_name == 'schedule' && '--upstream' || '' }}

@@ -1,0 +1,17 @@
+{
+ "_doc": "Non-schema stores of this repo (platform-separation gate, agent-board tools/platform-separation).",
+ "stores": [
+  {
+   "kind": "localStorage",
+   "name": "lang",
+   "file": "learn/lang.js",
+   "ok": "UI language preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "dawn-theme",
+   "file": "index.html:135",
+   "ok": "shared Dawn theme preference"
+  }
+ ]
+}

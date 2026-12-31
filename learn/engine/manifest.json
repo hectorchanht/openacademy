@@ -1,0 +1,10 @@
+{
+  "openlanguage": "ebf780320a2dad88beae65fedac453891909cd69",
+  "files": {
+    "core.js": "9e644ef2b92dec03a7db652af1b930aa",
+    "sync.js": "bb5bc44df58abd2e43aaf6135d48064a",
+    "account.js": "2464a1e623a2276ad74bccad32735bbd",
+    "dom.js": "77c7772926adc9d8358c9818720e2719",
+    "vendor/ts-fsrs.js": "da4f353895409d022bdc96e3e86be279"
+  }
+}

@@ -13,6 +13,7 @@
   },
   "footer": {},
   "pages": [
-    "index.html"
+    "index.html",
+    "learn.html"
   ]
 }

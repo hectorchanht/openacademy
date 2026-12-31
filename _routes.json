@@ -8,6 +8,10 @@
     "/404",
     "/dawn-chrome.json",
     "/favicon.svg",
-    "/og.png"
+    "/learn",
+    "/learn/*",
+    "/og.png",
+    "/robots.txt",
+    "/sitemap.xml"
   ]
 }

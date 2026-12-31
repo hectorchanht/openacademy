@@ -1,6 +1,8 @@
 {
   "host": "openacademy.dawnstudio.app",
   "functions": [],
-  "private": [],
+  "private": [
+    "platform-stores.json"
+  ],
   "public": {}
 }
