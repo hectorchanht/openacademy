@@ -441,7 +441,7 @@ test('scrub hides user text in a real JSON.parse error', { todo: 'scrub() leaks 
 test('local files the page points at exist, and og.png has its declared size', () => {
   const urls = [...html.matchAll(/(?:href|src|content)="(?:https:\/\/openacademy\.dawnstudio\.app)?(\/[^"/][^"]*)"/g)].map((m) => m[1]);
   assert.ok(urls.includes('/favicon.svg') && urls.includes('/og.png'));
-  for (const u of new Set(urls)) assert.ok(fs.existsSync(path.join(ROOT, u)), `missing ${u}`);
+  for (const u of new Set(urls)) assert.ok(fs.existsSync(path.join(ROOT, path.extname(u) ? u : u + '.html')), `missing ${u}`); // Pages serves /learn from learn.html
   const png = fs.readFileSync(path.join(ROOT, 'og.png'));
   const meta = (p) => Number(html.match(new RegExp(`og:image:${p}" content="(\\d+)"`))[1]);
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [meta('width'), meta('height')]);
