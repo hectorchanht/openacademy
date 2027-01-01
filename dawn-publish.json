@@ -4,5 +4,6 @@
   "private": [
     "platform-stores.json"
   ],
-  "public": {}
+  "public": {},
+  "offline": true
 }
