@@ -276,6 +276,7 @@ test('language toggle swaps every [data-en] text and the button label', () => {
   const btn = { textContent: '', onclick: null };
   const ctx = vm.createContext({
     document: {
+      documentElement: {},
       querySelectorAll: (sel) => { assert.equal(sel, '[data-en]'); return els; },
       getElementById: (id) => { assert.equal(id, 'langBtn'); return btn; },
     },
@@ -286,6 +287,7 @@ test('language toggle swaps every [data-en] text and the button label', () => {
   btn.onclick();
   assert.deepEqual(els.map((e) => e.textContent), ['你好', '學習']);
   assert.equal(btn.textContent, 'EN');
+  assert.equal(ctx.document.documentElement.lang, 'zh-Hant'); // screen readers and dawn-lang.js read it
   btn.onclick();
   assert.equal(els[0].textContent, 'Hello');
 });
