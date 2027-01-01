@@ -45,9 +45,9 @@ test('of all tracked files only the site files are public', () => {
   const r = spawnSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const open = r.stdout.trim().split('\n').filter((f) => mod.isPublic('/' + f)).sort();
-  assert.deepEqual(open, ['404.html', 'dawn-chrome.json', 'favicon.svg', 'index.html', 'learn.html',
+  assert.deepEqual(open, ['404.html', 'apple-touch-icon.png', 'dawn-chrome.json', 'favicon.svg', 'icon-192.png', 'icon-512-maskable.png', 'icon-512.png', 'index.html', 'learn.html',
     'learn/deck.js', 'learn/engine/account.js', 'learn/engine/core.js', 'learn/engine/dom.js', 'learn/engine/manifest.json', 'learn/engine/sync.js', 'learn/engine/vendor/ts-fsrs.js',
-    'learn/halls-page.js', 'learn/halls.js', 'learn/lang.js', 'learn/metaphysics.html', 'learn/page.css', 'learn/page.js', 'learn/record.js', 'og.png', 'robots.txt', 'sitemap.xml', 'sw.js']);
+    'learn/halls-page.js', 'learn/halls.js', 'learn/lang.js', 'learn/metaphysics.html', 'learn/page.css', 'learn/page.js', 'learn/record.js', 'og.png', 'robots.txt', 'site.webmanifest', 'sitemap.xml', 'sw.js']);
 });
 
 test('repo-only, encoded, look-alike and unknown paths get the 404 page', async () => {
