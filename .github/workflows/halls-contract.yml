@@ -1,0 +1,23 @@
+# The Metaphysics course reads OpenMetaphysics' lessons.json live. This run reads the real file with the page's own
+# reader (learn/halls.js) and turns red when it drifts. Kept out of test.yml: another site being down must not
+# stop OpenAcademy from shipping.
+name: halls-contract
+on:
+  schedule:
+    - cron: '40 6 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['learn/halls.js', 'test/halls.test.mjs', '.github/workflows/halls-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --test test/halls.test.mjs
+        env:
+          HALLS_LIVE: '1'

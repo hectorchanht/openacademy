@@ -1,4 +1,4 @@
-/* UNIX Basics. The palette is the front page's; phone first, 320 px up. */
+/* The course pages. The palette is the front page's; phone first, 320 px up. */
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#0b0b10;--text:#f2f0ea;--ink-violet:#aa8ce6;--panel2:#1a1a22;--line2:#34343e;--line:#26262e;--surface:#121218;--surface2:#1a1a22;--muted:#aaa6b2;--accent:#aa8ce6;--accent-ink:#140d22;--good:#8fd6a3;--due:#8fc4f5;--miss:#ff9e8a}
 [data-theme="light"]{--bg:#f6f1e6;--text:#120f0b;--ink-violet:#6a4ca2;--panel2:#efe8da;--line2:#c3b7a1;--line:#ddd3c1;--surface:#fbf8f1;--surface2:#efe8da;--muted:#5f574a;--accent:#6a4ca2;--accent-ink:#fff;--good:#1e6b38;--due:#1f5c94;--miss:#a3331a}
@@ -62,3 +62,17 @@ input{width:100%;min-width:0;padding:0 12px;background:var(--surface);font-size:
 @keyframes spin{to{transform:rotate(1turn)}}
 @keyframes shimmer{from{background-position:100% 0}to{background-position:-50% 0}}
 @media(prefers-reduced-motion:reduce){.skeleton{animation:none}.busy::before{animation-duration:2.4s}}
+/* the Metaphysics course */
+main a{color:var(--ink-violet);text-decoration:underline;text-underline-offset:3px}
+main a.btn{color:inherit;text-decoration:none}
+h3{font-size:1rem;line-height:1.4;margin-top:20px}
+textarea{display:block;width:100%;min-height:112px;padding:10px 12px;border:1px solid var(--line2);border-radius:12px;background:var(--surface);color:inherit;font:inherit;resize:vertical}
+.typed .fine{margin:6px 0 14px}
+blockquote{margin-top:4px;padding:8px 12px;border-radius:10px;background:var(--surface2);white-space:pre-wrap;overflow-wrap:anywhere}
+fieldset{border:0;margin-top:16px}
+legend{font-weight:600}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.choices .btn{min-width:96px}
+#task:focus{outline:none}
+#card{scroll-margin-top:12px}
+.card .card-top p{margin-top:0}

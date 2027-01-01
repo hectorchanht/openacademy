@@ -1,14 +1,11 @@
 // UNIX Basics on the learner core and the Dawn account of OpenLanguage (learn/engine/, vendored by scripts/engine.mjs).
 // Three right answers in a row = recalled; FSRS then sets the next review, and the help fades with each recall.
 import * as core from './engine/core.js';
-import { AccountPanel } from './engine/account.js';
 import { h, icon, put } from './engine/dom.js';
-import { LearnerSync } from './engine/sync.js';
 import { DECK, isRight } from './deck.js';
+import { day, lang, openLearner } from './record.js';
 
 const NEED = 3;
-// The account lives on OpenLanguage. Only the real address shares its cookie; a preview keeps to this browser.
-const ACCOUNT = 'https://openlanguage.dawnstudio.app';
 const STR = {
   en: {
     ask: 'Type the command', check: 'Check', next: 'Next', again: 'Try again', start: 'Start', type: 'Copy it once, then type it from memory.',
@@ -25,27 +22,20 @@ const STR = {
     stateNew: '未學', stateLearning: '學習中', stateDue: '溫習', stateKnown: '已記住', practise: '練習', full: '此瀏覽器不允許儲存，關閉頁面後進度即失。',
   },
 };
-const lang = () => (document.documentElement.lang === 'zh-Hant' ? 'zh' : 'en');
 const t = (k, ...a) => { const s = STR[lang()][k]; return typeof s === 'function' ? s(...a) : s; };
-const day = (d) => new Intl.DateTimeFormat(lang() === 'zh' ? 'zh-HK' : 'en', { month: 'short', day: 'numeric', weekday: 'short' }).format(d);
 
-let store = null, saved = true;
-try { store = globalThis.localStorage; } catch { /* storage is blocked: practise without a record */ }
-const load = () => { try { return core.parseRecord(store.getItem(core.STORE_KEY)); } catch { return core.emptyRecord(); } };
-let record = load();
-function keep(next) {
-  record = next;
-  try { store.setItem(core.STORE_KEY, JSON.stringify(next)); saved = true; } catch { saved = false; }
-}
-addEventListener('storage', (e) => { if (e.key === core.STORE_KEY) { record = load(); drawList(); } });
+const me = openLearner({
+  onOtherTab: () => drawList(),
+  onMerge: () => { drawList(); if (!document.getElementById('answer')?.value) { if (!itemOf(at.card ?? DECK[0])?.streak) at.card = pick(); drawCard(); } },
+});
 
 // ---------------------------------------------------------------- which card
-const itemOf = (card) => record.items[card.id];
+const itemOf = (card) => me.record.items[card.id];
 const stateOf = (card) => { const it = itemOf(card); return !it ? 'New' : it.card.reps === 0 ? 'Learning' : core.isDue(it, Date.now()) ? 'Due' : 'Known'; };
 /** Reviews first, then what is half learned, then something new. */
 function pick(except) {
   const cards = DECK.filter((c) => c !== except);
-  const due = core.dueItems(record, Date.now()).map((it) => cards.find((c) => c.id === it.id)).find(Boolean);
+  const due = core.dueItems(me.record, Date.now()).map((it) => cards.find((c) => c.id === it.id)).find(Boolean);
   return due ?? cards.find((c) => stateOf(c) === 'Learning') ?? cards.find((c) => stateOf(c) === 'New') ?? null;
 }
 const at = { card: pick(), said: null, over: false };
@@ -57,9 +47,9 @@ function go(card) { Object.assign(at, { card, said: null, over: false }); drawCa
 
 function submit(typed) {
   const { card } = at, now = Date.now(), right = isRight(card, typed);
-  if (!itemOf(card)) keep(core.meet(record, card.id, { deck: 'unix' }, now));
-  const wasDue = core.isDue(itemOf(card), now), { record: next, event } = core.attempt(record, card.id, right, NEED, now);
-  keep(next); sync?.changed();
+  if (!itemOf(card)) me.keep(core.meet(me.record, card.id, { deck: 'unix' }, now));
+  const wasDue = core.isDue(itemOf(card), now), { record: next, event } = core.attempt(me.record, card.id, right, NEED, now);
+  me.keep(next); me.changed();
   at.over = event === 'recalled';
   at.said = event === 'miss' ? ['miss', t('wrong')] : event === 'pass' ? ['good', t('right', itemOf(card).streak)] : ['good', wasDue ? t('done', day(itemOf(card).card.due)) : t('early')];
   at.missed = event === 'miss';
@@ -81,7 +71,7 @@ function drawCard() {
       ? h('button', { id: 'next', class: 'btn btn-primary', type: 'button', onclick: () => { at.missed = false; go(pick(card)); } }, t('next'))
       : h('form', { class: 'typed', onsubmit: (e) => { e.preventDefault(); if (field.value.trim()) submit(field.value); else field.focus(); } },
         h('label', { for: 'answer' }, t('ask')), h('div', { class: 'search-line' }, field, h('button', { class: 'btn btn-primary', type: 'submit' }, t('check')))),
-    saved ? null : h('p', { class: 'notice', role: 'alert' }, t('full')));
+    me.saved ? null : h('p', { class: 'notice', role: 'alert' }, t('full')));
 }
 
 /** The list is in the HTML, readable without a script; this adds the state and a way in. */
@@ -93,17 +83,4 @@ function drawList() {
   }
 }
 
-const sync = store && new LearnerSync({
-  base: ACCOUNT, storage: store, get: () => record, onState: () => panel.draw(),
-  set: (r) => { keep(r); drawList(); if (!document.getElementById('answer')?.value) { if (!itemOf(at.card ?? DECK[0])?.streak) at.card = pick(); drawCard(); } },
-});
-const panel = new AccountPanel(document.getElementById('account'), { sync, lang });
-const draw = () => { drawCard(); drawList(); panel.draw(); };
-new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
-draw();
-if (location.hostname === 'openacademy.dawnstudio.app' || location.hostname === 'localhost') {
-  sync?.start();
-  document.addEventListener('visibilitychange', () => (document.hidden ? sync?.leave() : sync?.resume()));
-  addEventListener('online', () => sync?.resume());
-}
-else document.getElementById('account').hidden = true;
+me.start(() => { drawCard(); drawList(); });

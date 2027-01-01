@@ -70,7 +70,7 @@ test('page: the list a reader without JavaScript sees is the deck', () => {
 });
 
 test('copy: written Chinese, and both languages carry the same keys', () => {
-  const page = fs.readFileSync(ROOT + 'learn/page.js', 'utf8'), str = page.slice(page.indexOf('const STR'), page.indexOf('const lang ='));
+  const page = fs.readFileSync(ROOT + 'learn/page.js', 'utf8'), str = page.slice(page.indexOf('const STR'), page.indexOf('const t ='));
   const [en, zh] = str.split('\n  zh: ').map((s) => [...s.matchAll(/(?:^|[,{]\s+)(\w+): (?=['(`])/g)].map((m) => m[1]).filter((k) => k !== 'en'));
   assert.ok(en.length > 10); assert.deepEqual(zh, en);
   for (const text of [str, JSON.stringify(DECK), fs.readFileSync(ROOT + 'learn.html', 'utf8')]) assert.doesNotMatch(text, /[咗嘅唔冇喺啲嘢畀撳睇这个说时间会习网络]/);
