@@ -12,3 +12,6 @@ The STATUS line has the same English text in `data-zh` (`index.html:48`). The he
 ## Done when
 - All page copy switches language, and `<html lang>` switches with it.
 - STATUS and END GOAL are readable with JavaScript off.
+
+## Done 2027-01-01
+Fixed with its tests in `test/site.test.mjs` and the steps in `.github/workflows/test.yml`.

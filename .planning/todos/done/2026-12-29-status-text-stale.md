@@ -11,3 +11,6 @@ Both READMEs (line 9) say the page carries the current STATUS. The text at `inde
 
 ## Done when
 - STATUS describes the project as it is now, or the README wording no longer says "current".
+
+## Done 2027-01-01
+Fixed with its tests in `test/site.test.mjs` and the steps in `.github/workflows/test.yml`.

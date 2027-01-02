@@ -17,3 +17,8 @@ jobs:
         with: { node-version: 24 }
       - run: node --test test/*.test.mjs
       - run: node scripts/engine.mjs check ${{ github.event_name == 'schedule' && '--upstream' || '' }}
+      # The analytics module is a byte-for-byte copy of the shared one. Red = run `check-inline.mjs --write` and commit.
+      - name: The analytics copy is the current shared module
+        run: |
+          git clone -q --depth 1 https://github.com/hectorchanht/dawn-analytics "$RUNNER_TEMP/dawn-analytics"
+          node "$RUNNER_TEMP/dawn-analytics/scripts/check-inline.mjs" index.html

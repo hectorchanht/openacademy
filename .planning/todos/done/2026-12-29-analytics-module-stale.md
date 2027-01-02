@@ -13,3 +13,6 @@ files: [index.html, test/site.test.mjs, .github/workflows/]
 - `node <dawn-analytics>/scripts/check-inline.mjs --write index.html` has been run and the check exits 0.
 - The tests pinning the old version are updated (`test/site.test.mjs:98`, `:110`, `:384`).
 - CI runs `check-inline`, so the next upstream release turns it red.
+
+## Done 2027-01-01
+Fixed with its tests in `test/site.test.mjs` and the steps in `.github/workflows/test.yml`.

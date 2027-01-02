@@ -11,8 +11,9 @@ import vm from 'node:vm';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const LANG_JS = scripts.find((s) => s.includes('langBtn'));
-const ANALYTICS_JS = scripts.find((s) => s.includes('window.DA'));
+const LANG_JS = fs.readFileSync(path.join(ROOT, 'learn/lang.js'), 'utf8'); // one language script for every page
+const ANALYTICS_JS = scripts.find((s) => s.includes('window.DA ='));
+const SWITCH_JS = scripts.find((s) => s.includes('statsSwitch'));
 
 // ---------- fake browser ----------
 function makeBrowser({ ls = {}, dnt = null, host = 'openacademy.example', path: pathname = '/' } = {}) {
@@ -92,10 +93,10 @@ function el(chain, document) {
 }
 
 // ---------- extraction ----------
-test('index.html carries both inline scripts', () => {
-  assert.ok(LANG_JS, 'language toggle script missing');
+test('index.html carries the analytics module and loads the shared language script', () => {
+  assert.match(html, /<script src="\/learn\/lang\.js"><\/script>/);
   assert.ok(ANALYTICS_JS, 'analytics script missing');
-  assert.match(ANALYTICS_JS, /\$lib_version: '1\.3\.0'/);
+  assert.match(ANALYTICS_JS, /\$lib_version: '1\.5\.0'/);
 });
 
 // ---------- analytics: session lifecycle ----------
@@ -107,7 +108,7 @@ test('first visit: session_start + pageview queued, sent on pagehide with sessio
   assert.equal(b.window.DA._state.queue.length, 0);
   assert.equal(b.sent[0].url, 'https://us.i.posthog.com/batch/');
   const end = b.events().at(-1);
-  assert.equal(end.properties.duration_bucket, '<60');
+  assert.equal(end.properties.duration_s, '<60');
 });
 
 test('every event: product slug, site type, guardrails, same anon id', () => {
@@ -270,33 +271,93 @@ test('click inside a [data-cta] ancestor tracks cta_click with its id', () => {
 });
 
 // ---------- language toggle ----------
-test('language toggle swaps every [data-en] text and the button label', () => {
-  const mk = (en, zh) => ({ attrs: { 'data-en': en, 'data-zh': zh }, textContent: '', getAttribute(k) { return this.attrs[k]; } });
-  const els = [mk('Hello', '你好'), mk('Learn', '學習')];
-  const btn = { textContent: '', onclick: null };
-  const ctx = vm.createContext({
-    document: {
-      documentElement: {},
-      querySelectorAll: (sel) => { assert.equal(sel, '[data-en]'); return els; },
-      getElementById: (id) => { assert.equal(id, 'langBtn'); return btn; },
-    },
+// the page's own markup, without scripts and styles
+const markup = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+
+function runLang({ saved = null, language = 'en-US' } = {}) {
+  const store = saved ? { lang: saved } : {};
+  const root = { lang: 'en' }, btn = { textContent: '繁中', addEventListener: (_, fn) => { btn.click = fn; } };
+  let ready;
+  vm.runInNewContext(LANG_JS, {
+    document: { documentElement: root, getElementById: (id) => (id === 'langBtn' ? btn : null), addEventListener: (_, fn) => { ready = fn; } },
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
+    navigator: { language },
   });
-  vm.runInContext(LANG_JS, ctx);
-  assert.deepEqual(els.map((e) => e.textContent), ['Hello', 'Learn']);
-  assert.equal(btn.textContent, '繁中');
-  btn.onclick();
-  assert.deepEqual(els.map((e) => e.textContent), ['你好', '學習']);
-  assert.equal(btn.textContent, 'EN');
-  assert.equal(ctx.document.documentElement.lang, 'zh-Hant'); // screen readers and dawn-lang.js read it
-  btn.onclick();
-  assert.equal(els[0].textContent, 'Hello');
+  ready();
+  return { root, btn, store };
+}
+
+test('language button switches <html lang>, its own label, and remembers the choice', () => {
+  const p = runLang();
+  assert.deepEqual([p.root.lang, p.btn.textContent], ['en', '繁中']);
+  p.btn.click();
+  assert.deepEqual([p.root.lang, p.btn.textContent, p.store.lang], ['zh-Hant', 'EN', 'zh']);
+  p.btn.click();
+  assert.deepEqual([p.root.lang, p.btn.textContent, p.store.lang], ['en', '繁中', 'en']);
+  assert.equal(runLang({ saved: 'zh' }).root.lang, 'zh-Hant');
 });
 
-test('every [data-en] element in index.html also has data-zh (no blank text on toggle)', () => {
-  const tags = [...html.matchAll(/<[^>]*\bdata-en=[^>]*>/g)].map((m) => m[0]);
-  assert.ok(tags.length > 0);
-  for (const t of tags) assert.match(t, /\bdata-zh=/, `missing data-zh: ${t}`);
-  assert.match(html, /id="langBtn"/);
+test('the CSS shows one language at a time', () => {
+  assert.ok(html.includes('html:not([lang="zh-Hant"]) body [lang="zh-Hant"],html[lang="zh-Hant"] body [lang="en"]{display:none}'));
+});
+
+test('every text in <main> has both languages, and the Chinese is Chinese', () => {
+  const main = markup.match(/<main>([\s\S]*)<\/main>/)[1];
+  const spans = [...main.matchAll(/<span lang="(en|zh-Hant)">([\s\S]*?)<\/span>/g)];
+  assert.ok(spans.length >= 30, `only ${spans.length} spans`);
+  assert.equal(spans.length % 2, 0);
+  for (let i = 0; i < spans.length; i += 2) {
+    assert.deepEqual([spans[i][1], spans[i + 1][1]], ['en', 'zh-Hant'], spans[i][2]);
+    assert.match(spans[i + 1][2], /[\u4e00-\u9fff]/, `no Chinese for: ${spans[i][2]}`);
+  }
+  // what is left outside the pairs is names only, so nothing stays English in Chinese mode
+  const rest = main.replace(/<span lang="(?:en|zh-Hant)">[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '|').split('|').map((t) => t.trim()).filter((t) => t && t !== '—');
+  assert.deepEqual(rest, ['OpenAcademy', 'UNIX Basics', '—', 'Dawn Design', 'OpenLanguage Core'].filter((t) => t !== '—'));
+});
+
+// ---------- the statistics switch ----------
+function pageWithSwitch(opts) {
+  const b = runAnalytics(opts);
+  const sw = { attrs: {}, disabled: false, setAttribute: (k, v) => { sw.attrs[k] = v; }, addEventListener: (_, fn) => { sw.click = fn; } };
+  b.document.getElementById = (id) => (id === 'statsSwitch' ? sw : null);
+  b.ctx.localStorage = b.window.localStorage;
+  vm.runInContext(SWITCH_JS, b.ctx);
+  return { ...b, sw, on: () => sw.attrs['aria-checked'] };
+}
+
+test('the page says what it collects and carries one labelled switch', () => {
+  assert.equal(markup.match(/id="statsSwitch"/g).length, 1);
+  assert.match(markup, /<button[^>]*id="statsSwitch"[^>]*role="switch"/);
+  assert.match(markup, /anonymous statistics \(PostHog\)/);
+  assert.match(markup, /匿名統計（PostHog）/);
+});
+
+test('switching off stops collection now and after a reload; switching on brings it back', () => {
+  const p = pageWithSwitch();
+  assert.equal(p.on(), 'true');
+  p.sw.click();
+  assert.equal(p.on(), 'false');
+  assert.equal(p.names().at(-1), 'analytics_optout');
+  const n = p.sent.length;
+  p.fire('window', 'pagehide');
+  assert.equal(p.sent.length, n, 'nothing leaves after the switch is off');
+  const again = pageWithSwitch({ ls: p.store });
+  again.fire('window', 'pagehide');
+  assert.deepEqual([again.on(), again.sent.length], ['false', 0]);
+  again.sw.click();
+  assert.equal(again.on(), 'true');
+  const back = pageWithSwitch({ ls: again.store });
+  back.fire('window', 'pagehide');
+  assert.deepEqual([back.on(), back.names()], ['true', ['session_start', 'pageview', 'session_end']]);
+});
+
+test('Do Not Track: the switch reads off and cannot be turned on', () => {
+  const p = pageWithSwitch({ dnt: '1' });
+  assert.deepEqual([p.on(), p.sw.disabled], ['false', true]);
+});
+
+test('both open courses carry a data-cta id, so cta_click can fire', () => {
+  for (const [href, id] of [['/learn', 'course-unix'], ['/learn/metaphysics', 'course-metaphysics']]) assert.ok(markup.includes(`<a href="${href}" data-cta="${id}">`), id);
 });
 
 // ---------- static pages ----------
@@ -383,7 +444,7 @@ test('session_end duration bucket edges', () => {
     const b = boot({}, (x) => { x.ctx.Date = class extends Date { static now() { return now; } }; });
     now += sec * 1000;
     b.fire('window', 'pagehide');
-    assert.equal(b.events().at(-1).properties.duration_bucket, want, `${sec}s`);
+    assert.equal(b.events().at(-1).properties.duration_s, want, `${sec}s`);
   }
 });
 

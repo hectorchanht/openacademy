@@ -13,3 +13,6 @@ files: [index.html]
 - A control on this site calls `DA.setOptOut(true/false)` and shows its state.
 - Confirmed in a real browser: after opting out and reloading, no request goes to PostHog.
 - The shared footer or privacy page is considered first, since other subdomains may have the same gap.
+
+## Done 2027-01-01
+Fixed with its tests in `test/site.test.mjs` and the steps in `.github/workflows/test.yml`.
